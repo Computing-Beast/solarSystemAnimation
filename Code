@@ -1,0 +1,314 @@
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Ellipse2D;
+import java.util.Random;
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+
+/**
+ * Top-down 2D solar system.
+ * All eight planets revolve around the Sun.
+ * Earth's moon revolves around Earth, and a crater shows it turning.
+ *
+ * Distances are compressed so Neptune still fits on the window.
+ * How fast each body moves uses its real orbital period.
+ *
+ *   javac SolarSystem.java
+ *   java SolarSystem
+ *
+ *   Space   pause / resume
+ *   + / -   faster / slower
+ *   L       show or hide names
+ *   R       reset time
+ */
+public class SolarSystem extends JPanel {
+    private static final class Planet {
+        final String name;
+        final double orbit;
+        final double radius;
+        final double periodDays;
+        final double phase;
+        final double spinRate;
+        final Color color;
+        final Color mark;
+        final boolean rings;
+
+        Planet(String name, double orbit, double radius, double periodDays,
+               double phase, double spinRate, Color color, Color mark, boolean rings) {
+            this.name = name;
+            this.orbit = orbit;
+            this.radius = radius;
+            this.periodDays = periodDays;
+            this.phase = phase;
+            this.spinRate = spinRate;
+            this.color = color;
+            this.mark = mark;
+            this.rings = rings;
+        }
+
+        double angle(double days) {
+            return phase + (days / periodDays) * Math.PI * 2.0;
+        }
+    }
+
+    private static final Planet[] PLANETS = {
+        new Planet("Mercury", 78, 6, 87.97, 0.4, 0.5,
+                new Color(183, 177, 168), new Color(110, 106, 100), false),
+        new Planet("Venus", 112, 9, 224.70, 1.2, -0.35,
+                new Color(230, 198, 130), new Color(186, 150, 70), false),
+        new Planet("Earth", 150, 10, 365.25, 2.1, 1.3,
+                new Color(79, 143, 214), new Color(47, 143, 91), false),
+        new Planet("Mars", 190, 7, 686.98, 0.8, 1.2,
+                new Color(196, 90, 58), new Color(120, 48, 32), false),
+        new Planet("Jupiter", 250, 18, 4332.6, 3.5, 2.1,
+                new Color(212, 166, 116), new Color(176, 82, 54), false),
+        new Planet("Saturn", 310, 15, 10759.0, 1.7, 1.9,
+                new Color(232, 210, 160), new Color(180, 145, 90), true),
+        new Planet("Uranus", 365, 12, 30687.0, 4.2, -1.3,
+                new Color(140, 214, 208), new Color(70, 140, 150), false),
+        new Planet("Neptune", 420, 12, 60182.0, 2.6, 1.5,
+                new Color(62, 104, 210), new Color(24, 48, 130), false)
+    };
+
+    private static final double MOON_ORBIT = 26;
+    private static final double MOON_RADIUS = 4;
+    private static final double MOON_PERIOD = 27.32;
+    private static final double MOON_PHASE = 0.6;
+
+    private final double[] starX = new double[150];
+    private final double[] starY = new double[150];
+    private final double[] starS = new double[150];
+
+    private double simDays = 0;
+    private double clock = 0;
+    private double daysPerSecond = 400;
+    private boolean paused = false;
+    private boolean showNames = true;
+
+    public SolarSystem() {
+        setBackground(new Color(7, 11, 18));
+        setFocusable(true);
+
+        Random random = new Random(7);
+        for (int i = 0; i < starX.length; i++) {
+            starX[i] = random.nextDouble();
+            starY[i] = random.nextDouble();
+            starS[i] = random.nextDouble() < 0.85 ? 1.2 : 2.2;
+        }
+
+        Timer timer = new Timer(16, e -> {
+            if (!paused) {
+                simDays += daysPerSecond * 0.016;
+                clock += 0.016;
+            }
+            repaint();
+        });
+        timer.start();
+
+        addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                int key = e.getKeyCode();
+                if (key == KeyEvent.VK_SPACE) {
+                    paused = !paused;
+                } else if (key == KeyEvent.VK_PLUS || key == KeyEvent.VK_EQUALS
+                        || key == KeyEvent.VK_ADD) {
+                    daysPerSecond = Math.min(6000, daysPerSecond * 1.25);
+                } else if (key == KeyEvent.VK_MINUS || key == KeyEvent.VK_SUBTRACT) {
+                    daysPerSecond = Math.max(12, daysPerSecond / 1.25);
+                } else if (key == KeyEvent.VK_L) {
+                    showNames = !showNames;
+                } else if (key == KeyEvent.VK_R) {
+                    simDays = 0;
+                    clock = 0;
+                }
+                repaint();
+            }
+        });
+
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                requestFocusInWindow();
+            }
+        });
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        return new Dimension(1000, 720);
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+        int w = getWidth();
+        int h = getHeight();
+        double fit = Math.min(w, h) / 900.0;
+        double cx = w / 2.0;
+        double cy = h / 2.0;
+
+        g2.setColor(new Color(231, 226, 214));
+        for (int i = 0; i < starX.length; i++) {
+            int sx = (int) Math.round(starX[i] * w);
+            int sy = (int) Math.round(starY[i] * h);
+            int s = starS[i] > 2 ? 2 : 1;
+            g2.fillOval(sx, sy, s, s);
+        }
+
+        g2.setStroke(new BasicStroke(1f));
+        g2.setColor(new Color(255, 255, 255, 42));
+        for (Planet p : PLANETS) {
+            double d = p.orbit * 2 * fit;
+            g2.draw(new Ellipse2D.Double(cx - p.orbit * fit, cy - p.orbit * fit, d, d));
+        }
+
+        drawSun(g2, cx, cy, 28 * fit);
+
+        double earthX = cx;
+        double earthY = cy;
+        boolean foundEarth = false;
+        for (int i = PLANETS.length - 1; i >= 0; i--) {
+            Planet p = PLANETS[i];
+            double ang = p.angle(simDays);
+            double px = cx + Math.cos(ang) * p.orbit * fit;
+            double py = cy + Math.sin(ang) * p.orbit * fit;
+            double pr = Math.max(2.0, p.radius * fit);
+            if (p.rings) {
+                drawSaturnRing(g2, px, py, pr);
+            }
+            drawPlanet(g2, p, px, py, pr);
+            if ("Earth".equals(p.name)) {
+                earthX = px;
+                earthY = py;
+                foundEarth = true;
+            }
+        }
+
+        if (foundEarth) {
+            drawMoon(g2, earthX, earthY, fit);
+        }
+
+        if (showNames) {
+            g2.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
+            g2.setColor(new Color(231, 226, 214));
+            for (Planet p : PLANETS) {
+                double ang = p.angle(simDays);
+                double px = cx + Math.cos(ang) * p.orbit * fit;
+                double py = cy + Math.sin(ang) * p.orbit * fit;
+                double pr = Math.max(2.0, p.radius * fit);
+                g2.drawString(p.name, (float) (px + pr + 4), (float) (py - 2));
+            }
+            double moonAng = MOON_PHASE + (simDays / MOON_PERIOD) * Math.PI * 2.0;
+            double mx = earthX + Math.cos(moonAng) * MOON_ORBIT * fit;
+            double my = earthY + Math.sin(moonAng) * MOON_ORBIT * fit;
+            g2.drawString("Moon", (float) (mx + 8), (float) my);
+        }
+
+        g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 20));
+        g2.setColor(new Color(231, 226, 214));
+        g2.drawString("Solar System", 16, 28);
+        g2.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+        g2.setColor(new Color(154, 163, 178));
+        String speedText = Math.round(daysPerSecond) + " Earth days / sec";
+        if (paused) {
+            speedText = "Paused  ·  " + speedText;
+        }
+        g2.drawString(speedText, 16, 48);
+        g2.drawString("Space pause    + - speed    L names    R reset", 16, h - 16);
+        g2.dispose();
+    }
+
+    private void drawSun(Graphics2D g2, double x, double y, double r) {
+        int glow = (int) Math.round(r * 2.6);
+        if (glow < 2) {
+            glow = 2;
+        }
+        g2.setColor(new Color(255, 180, 60, 45));
+        g2.fillOval((int) Math.round(x - glow), (int) Math.round(y - glow), glow * 2, glow * 2);
+        g2.setColor(new Color(255, 196, 80));
+        int d = sizePx(r * 2);
+        g2.fillOval((int) Math.round(x - d / 2.0), (int) Math.round(y - d / 2.0), d, d);
+        g2.setColor(new Color(255, 244, 214));
+        int core = sizePx(r * 0.7);
+        g2.fillOval((int) Math.round(x - core / 2.0), (int) Math.round(y - core / 2.0), core, core);
+    }
+
+    private void drawPlanet(Graphics2D g2, Planet p, double x, double y, double r) {
+        int d = sizePx(r * 2);
+        g2.setColor(p.color);
+        g2.fillOval((int) Math.round(x - d / 2.0), (int) Math.round(y - d / 2.0), d, d);
+
+        double spin = clock * p.spinRate;
+        double mx = x + Math.cos(spin) * r * 0.32;
+        double my = y + Math.sin(spin) * r * 0.32;
+        int md = sizePx(r * 0.55);
+        g2.setColor(p.mark);
+        g2.fillOval((int) Math.round(mx - md / 2.0), (int) Math.round(my - md / 2.0), md, md);
+    }
+
+    private void drawSaturnRing(Graphics2D g2, double x, double y, double r) {
+        double rw = r * 4.2;
+        double rh = r * 1.35;
+        g2.setColor(new Color(220, 198, 150, 220));
+        g2.setStroke(new BasicStroke(Math.max(2f, (float) (r * 0.38))));
+        g2.draw(new Ellipse2D.Double(x - rw / 2.0, y - rh / 2.0, rw, rh));
+    }
+
+    private void drawMoon(Graphics2D g2, double earthX, double earthY, double fit) {
+        double orbit = MOON_ORBIT * fit;
+        g2.setColor(new Color(255, 255, 255, 80));
+        g2.setStroke(new BasicStroke(1f));
+        g2.draw(new Ellipse2D.Double(earthX - orbit, earthY - orbit, orbit * 2, orbit * 2));
+
+        double ang = MOON_PHASE + (simDays / MOON_PERIOD) * Math.PI * 2.0;
+        double x = earthX + Math.cos(ang) * orbit;
+        double y = earthY + Math.sin(ang) * orbit;
+        double r = Math.max(2.0, MOON_RADIUS * fit);
+        int d = sizePx(r * 2);
+        g2.setColor(new Color(196, 198, 206));
+        g2.fillOval((int) Math.round(x - d / 2.0), (int) Math.round(y - d / 2.0), d, d);
+
+        // The crater moves around the disk, so the moon is clearly rotating
+        // while it also travels around Earth.
+        double spin = clock * 1.8;
+        double cx = x + Math.cos(spin) * r * 0.34;
+        double cy = y + Math.sin(spin) * r * 0.34;
+        int cd = sizePx(Math.max(2.0, r * 0.5));
+        g2.setColor(new Color(130, 134, 142));
+        g2.fillOval((int) Math.round(cx - cd / 2.0), (int) Math.round(cy - cd / 2.0), cd, cd);
+    }
+
+    private static int sizePx(double diameter) {
+        int n = (int) Math.round(diameter);
+        return n < 2 ? 2 : n;
+    }
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> {
+            JFrame frame = new JFrame("Solar System");
+            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+            SolarSystem panel = new SolarSystem();
+            frame.setContentPane(panel);
+            frame.pack();
+            frame.setLocationRelativeTo(null);
+            frame.setVisible(true);
+            panel.requestFocusInWindow();
+        });
+    }
+}
